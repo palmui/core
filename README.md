@@ -30,3 +30,7 @@ DOM functions receive their owner explicitly. Browser compatibility (including R
 ## Development
 
 `npm install`, `npm test`, `npm pack`. The package does not depend on Vue or React. Use pinned Git revisions or tarballs until npm releases exist. Open-source licensing is pending.
+
+## Native form events
+
+`resolveFormOwner`, `listenFormReset` and `listenRadioGroupChange` support native form controls. The listeners follow current form ownership and native radio grouping, wait until the browser completes dispatch and its default action, and return idempotent cleanup functions that cancel pending callbacks. They do not own a control's value or a framework's model. Rebind after moving a control to a different DOM root.
