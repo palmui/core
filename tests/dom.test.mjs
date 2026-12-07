@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { acquireScrollLock, viewportBounds, listenToViewport, observeAnchorVisibility } from '../dist/index.js';
+function style(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    getPropertyValue: name => values.get(name)?.[0] ?? '',
+    getPropertyPriority: name => values.get(name)?.[1] ?? '',
+    setProperty: (name, value, priority = '') => values.set(name, [value, priority]),
+    removeProperty: name => values.delete(name),
+  };
+}
+function documentFixture(width = 20) {
+  const html = { clientWidth: 1000, style: style({ 'overflow-x': ['auto', 'important'] }) };
+  const body = { style: style({ 'overflow-y': ['scroll', ''], 'padding-right': ['8px', 'important'] }) };
+  return { documentElement: html, body, defaultView: { innerWidth: 1000 + width, getComputedStyle: () => ({ paddingRight: '8px' }) } };
+}
+test('scroll locks are reference-counted per document and preserve values and priorities', () => {
+  const doc = documentFixture();
+  const other = documentFixture(0);
+  const a = acquireScrollLock(doc), b = acquireScrollLock(doc), c = acquireScrollLock(other);
+  assert.equal(doc.body.style.getPropertyValue('padding-right'), '28px');
+  assert.equal(other.body.style.getPropertyValue('padding-right'), '8px');
+  assert.equal(doc.documentElement.style.getPropertyValue('overflow-x'), 'hidden');
+  a(); a();
+  assert.equal(doc.body.style.getPropertyValue('overflow-y'), 'hidden');
+  b();
+  assert.equal(doc.documentElement.style.getPropertyValue('overflow-x'), 'auto');
+  assert.equal(doc.documentElement.style.getPropertyPriority('overflow-x'), 'important');
+  assert.equal(doc.body.style.getPropertyValue('overflow-y'), 'scroll');
+  assert.equal(doc.body.style.getPropertyValue('padding-right'), '8px');
+  assert.equal(doc.body.style.getPropertyPriority('padding-right'), 'important');
+  assert.equal(other.body.style.getPropertyValue('overflow-y'), 'hidden');
+  c();
+  assert.equal(other.body.style.getPropertyValue('overflow-y'), 'scroll');
+});
+test('scroll lock rejects unavailable document without mutating it', () => {
+  const doc = documentFixture();
+  doc.defaultView = null;
+  assert.throws(() => acquireScrollLock(doc), /active document/);
+  assert.equal(doc.documentElement.style.getPropertyValue('overflow-x'), 'auto');
+});
+test('viewport prefers the visual viewport, with a layout fallback', () => {
+  const view = { innerWidth: 1024, innerHeight: 768 };
+  assert.deepEqual(viewportBounds(view), { width: 1024, height: 768, left: 0, top: 0 });
+  view.visualViewport = { width: 300, height: 500, offsetLeft: 10, offsetTop: 20 };
+  assert.deepEqual(viewportBounds(view), { width: 300, height: 500, left: 10, top: 20 });
+});
+test('viewport subscriptions are removed from both event targets exactly once', () => {
+  const view = new EventTarget();
+  view.visualViewport = new EventTarget();
+  const calls = [];
+  const stop = listenToViewport(view, () => calls.push('resize'), () => calls.push('scroll'), () => calls.push('visual-scroll'));
+  view.dispatchEvent(new Event('resize'));
+  view.dispatchEvent(new Event('scroll'));
+  view.visualViewport.dispatchEvent(new Event('resize'));
+  view.visualViewport.dispatchEvent(new Event('scroll'));
+  stop(); stop();
+  view.dispatchEvent(new Event('resize'));
+  view.dispatchEvent(new Event('scroll'));
+  view.visualViewport.dispatchEvent(new Event('scroll'));
+  assert.deepEqual(calls, ['resize', 'scroll', 'resize', 'visual-scroll']);
+});
+test('visibility observer handles missing APIs and ignores late callbacks after cleanup', () => {
+  const missing = { ownerDocument: { defaultView: null } };
+  assert.doesNotThrow(() => observeAnchorVisibility(missing, () => {})());
+  let callback, disconnected = 0, observed;
+  const view = { IntersectionObserver: class { constructor(cb) { callback = cb; } observe(el) { observed = el; } disconnect() { disconnected++; } } };
+  const anchor = { ownerDocument: { defaultView: view } };
+  let hidden = 0;
+  const stop = observeAnchorVisibility(anchor, () => hidden++);
+  assert.equal(observed, anchor);
+  callback([{ target: anchor, isIntersecting: true }]);
+  callback([{ target: anchor, isIntersecting: false }]);
+  stop(); stop();
+  callback([{ target: anchor, isIntersecting: false }]);
+  assert.equal(hidden, 1);
+  assert.equal(disconnected, 1);
+});
