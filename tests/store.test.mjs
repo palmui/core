@@ -90,3 +90,25 @@ test('cleanup attempts every registered disposer even when one throws', () => {
   assert.ok(cleaned);
   assert.doesNotThrow(() => scope.dispose());
 });
+
+test('store uses Object.is for NaN and signed zero snapshots', () => {
+  const store = createStore(NaN);
+  const seen = [];
+  store.subscribe(() => seen.push(store.getSnapshot()));
+  assert.equal(store.setSnapshot(NaN), false);
+  assert.deepEqual(seen, []);
+  assert.equal(store.setSnapshot(0), true);
+  assert.equal(store.setSnapshot(-0), true);
+  assert.equal(store.setSnapshot(-0), false);
+  assert.deepEqual(seen, [0, -0]);
+  assert.equal(store.getSnapshot(), -0);
+});
+test('adding cleanup after disposal invokes it immediately and the returned handle is inert', () => {
+  const scope = createCleanupScope();
+  scope.dispose();
+  let calls = 0;
+  const release = scope.add(() => calls++);
+  assert.equal(calls, 1);
+  release(); release(); scope.dispose();
+  assert.equal(calls, 1);
+});
