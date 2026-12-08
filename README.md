@@ -49,9 +49,9 @@ All listener and lock APIs return a cleanup function. Pass the owning document o
 | `listenToViewport(view: Window, resize: () => void, scroll: (event: Event) => void, visualScroll?: () => void): Cleanup` | Subscribes to viewport changes. |
 | `observeAnchorVisibility(anchor: Element, onHidden: () => void): Cleanup` | Observes anchor visibility; no-op without IntersectionObserver. |
 | `resolveFormOwner(element: HTMLElement): HTMLFormElement \| null` | Resolves the native form owner or closest form for an element without a form property. |
-| `listenFormReset(element: HTMLElement, reset: () => void, resolve?: () => HTMLFormElement \| null): Cleanup` | Observes the current form owner; defaults to `resolveFormOwner`. |
+| `listenFormReset(element: HTMLElement, reset: (() => void) \| FormResetHandler, resolve?: () => HTMLFormElement \| null): Cleanup` | Observes the current form owner; defaults to `resolveFormOwner`. |
 | `listenRadioGroupChange(input: HTMLInputElement, reconcile: () => void): Cleanup` | Observes changes in the native radio group. |
 
-Form callbacks run after dispatch and default actions; cleanup cancels pending callbacks. Rebind if the control moves to another DOM root. These helpers do not own form values or framework models.
+Form callbacks run after dispatch and default actions; cleanup cancels pending callbacks. For revision-aware models, a `FormResetHandler` with `capture(): () => void` can capture a revision during the reset event and return a continuation that reconciles the current model after the native default action. Canceled resets never run the continuation. Rebind if the control moves to another DOM root. These helpers do not own form values or framework models.
 
 License: UNLICENSED; no open-source license is assigned.

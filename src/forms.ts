@@ -7,15 +7,17 @@ export function resolveFormOwner(element: HTMLElement): HTMLFormElement | null {
 
 /** Wait until the entire native dispatch and its default action have completed.
  * A microtask is not sufficient for trusted browser events. */
-function listenAfterDispatch(root: Node, type: 'reset' | 'change', relevant: (target: EventTarget | null) => boolean, callback: (event: Event) => void): Cleanup {
+function listenAfterDispatch(root: Node, type: 'reset' | 'change', relevant: (target: EventTarget | null) => boolean, capture: () => () => void): Cleanup {
   const pending = new Set<ReturnType<typeof setTimeout>>();
   let active = true;
   function listener(event: Event) {
     const target = event.target;
     if (!active || !relevant(target)) return;
+    const callback = capture();
+    if (!active) return;
     const task = setTimeout(() => {
       pending.delete(task);
-      if (active && !event.defaultPrevented && relevant(target)) callback(event);
+      if (active && !event.defaultPrevented && relevant(target)) callback();
     }, 0);
     pending.add(task);
   }
@@ -29,14 +31,20 @@ function listenAfterDispatch(root: Node, type: 'reset' | 'change', relevant: (ta
   };
 }
 
+/** Capture a per-dispatch continuation without changing form state. It runs only
+ * after an uncanceled native reset, while the original form owner is current. */
+export interface FormResetHandler {
+  capture(): () => void;
+}
+
 /** Observe resets of the current form owner, including dynamically reassigned form attributes.
  * Rebind if the element moves to another document or shadow root. */
-export function listenFormReset(element: HTMLElement, reset: () => void, resolve: () => HTMLFormElement | null = () => resolveFormOwner(element)): Cleanup {
+export function listenFormReset(element: HTMLElement, reset: (() => void) | FormResetHandler, resolve: () => HTMLFormElement | null = () => resolveFormOwner(element)): Cleanup {
   const root = element.getRootNode();
   return listenAfterDispatch(root, 'reset', target => {
     const owner = resolve();
     return owner !== null && target === owner && element.getRootNode() === root;
-  }, reset);
+  }, typeof reset === 'function' ? () => reset : () => reset.capture());
 }
 
 /** Native radios share checkedness only with other radios of the same nonempty name,
@@ -49,5 +57,5 @@ export function listenRadioGroupChange(input: HTMLInputElement, reconcile: () =>
     if (input.getRootNode() !== root || input.type !== 'radio' || !target || target.tagName !== 'INPUT' || target.type !== 'radio') return false;
     if (target === input) return true;
     return input.name !== '' && target.name === input.name && target.form === input.form && target.getRootNode() === root;
-  }, reconcile);
+  }, () => reconcile);
 }

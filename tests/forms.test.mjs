@@ -78,3 +78,39 @@ test('radio group change respects native name, owner and tree boundaries', async
   await turn();
   assert.equal(calls, 2);
 });
+
+test('form reset captures separate continuations before dispatch completes', async () => {
+  const {root,emit}=rootFixture(), owner={};
+  const input={form:owner,getRootNode:()=>root};
+  let revision=0;
+  const observed=[];
+  const stop=listenFormReset(input,{
+    capture(){
+      const ticket=revision;
+      return ()=>observed.push({ticket,current:revision});
+    }
+  });
+  emit('reset',owner);
+  revision++;
+  emit('reset',owner,true);
+  revision++;
+  emit('reset',owner);
+  revision++;
+  assert.deepEqual(observed,[]);
+  await turn();
+  assert.deepEqual(observed,[{ticket:0,current:3},{ticket:2,current:3}]);
+  emit('reset',owner);
+  stop();
+  await turn();
+  assert.equal(observed.length,2);
+});
+
+test('capturing a reset may dispose the listener without leaving deferred work', async () => {
+  const {root,emit}=rootFixture(),owner={};
+  const input={form:owner,getRootNode:()=>root};
+  let calls=0;
+  const stop=listenFormReset(input,{capture(){stop();return ()=>calls++;}});
+  emit('reset',owner);
+  await turn();
+  assert.equal(calls,0);
+});

@@ -6,3 +6,4 @@ export { acquireScrollLock } from './scroll-lock.js';
 export { viewportBounds, listenToViewport, observeAnchorVisibility } from './viewport.js';
 export type { ViewportBounds } from './viewport.js';
 export { resolveFormOwner, listenFormReset, listenRadioGroupChange } from './forms.js';
+export type { FormResetHandler } from './forms.js';
