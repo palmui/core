@@ -8,3 +8,4 @@ export type { ViewportBounds } from './viewport.js';
 export { resolveFormOwner, listenFormReset, listenRadioGroupChange } from './forms.js';
 export type { FormResetHandler } from './forms.js';
 export { listenOutsideInteraction } from './interaction.js';
+export { activeElementInTree, canRestoreFocus } from './focus.js';
