@@ -77,3 +77,34 @@ test('visibility observer handles missing APIs and ignores late callbacks after 
   assert.equal(hidden, 1);
   assert.equal(disconnected, 1);
 });
+
+test('viewport subscriptions observe nested shadow scroll and release every listener', () => {
+  const view = new EventTarget(), doc = { defaultView: view };
+  const host = { ownerDocument: doc, parentElement: null, assignedSlot: null, getRootNode: () => doc };
+  const outer = Object.assign(new EventTarget(), { host });
+  const innerHost = { ownerDocument: doc, parentElement: null, assignedSlot: null, getRootNode: () => outer };
+  const inner = Object.assign(new EventTarget(), { host: innerHost });
+  const anchor = { ownerDocument: doc, parentElement: null, assignedSlot: null, getRootNode: () => inner };
+  const slot = { ownerDocument: doc, parentElement: null, assignedSlot: null, getRootNode: () => inner };
+  const slotted = { ownerDocument: doc, parentElement: host, assignedSlot: slot, getRootNode: () => doc };
+  let calls = 0;
+  const stop = listenToViewport(view, () => {}, () => calls++, undefined, [anchor, slotted]);
+  inner.dispatchEvent(new Event('scroll'));
+  outer.dispatchEvent(new Event('scroll'));
+  view.dispatchEvent(new Event('scroll'));
+  assert.equal(calls, 3);
+  const event = new Event('scroll', { composed: true });
+  Object.defineProperty(event, 'composedPath', { value: () => [anchor, inner, innerHost, outer, host, view] });
+  view.dispatchEvent(event); outer.dispatchEvent(event); inner.dispatchEvent(event);
+  assert.equal(calls, 4);
+  stop(); stop();
+  inner.dispatchEvent(new Event('scroll')); outer.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('scroll'));
+  assert.equal(calls, 4);
+});
+test('viewport subscription rejects cross-document anchors and rolls back registration', () => {
+  const view = new EventTarget();
+  let calls = 0;
+  assert.throws(() => listenToViewport(view, () => calls++, () => calls++, undefined, [{ ownerDocument: { defaultView: new EventTarget() } }]), TypeError);
+  view.dispatchEvent(new Event('resize')); view.dispatchEvent(new Event('scroll'));
+  assert.equal(calls, 0);
+});
