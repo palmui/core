@@ -1,36 +1,57 @@
 # Palm UI Core
 
-Framework-independent, zero-runtime-dependency TypeScript primitives shared by interactive libraries and future Vue/React adapters. No CSS, component implementations or browser-global access at module import time.
+Framework-independent TypeScript stores, cleanup scopes and browser lifecycle utilities for interactive components. No runtime dependencies or browser-global access at module import time.
 
-## State and subscriptions
+## Installation
+
+This README targets the 0.1.0 source package. Node.js 20.19+ is required for the source build. Registry availability is not assumed; build an archive from a trusted, pinned checkout with `npm install --ignore-scripts` and `npm pack`, then install the resulting archive in your application.
+
+```sh
+npm install /path/to/palmui-core-0.1.0.tgz
+```
+
+## Stores and cleanup
 
 ```ts
 import { createStore, createCleanupScope } from '@palmui/core';
 
 const store = createStore({ open: false });
 const scope = createCleanupScope();
-scope.add(store.subscribe(() => console.log(store.getSnapshot())));
-store.setSnapshot({ open: true });
+
+scope.add(store.subscribe(() => console.log(store.getSnapshot().open)));
+store.setSnapshot({ open: true }); // prints true
+
 scope.dispose();
 store.destroy();
 ```
 
-Snapshots are immutable by contract: callers must replace state, not mutate previously published objects. Their identity is stable between replacements. `subscribe` does not invoke its listener immediately. Methods are closure-bound and usable without a receiver. Duplicate subscriptions are independent. Unsubscribing is idempotent. Updates are synchronous; reentrant changes request a new notification round rather than recursively dispatching. Multiple reentrant writes may coalesce into the latest snapshot. Listeners must not cause perpetual state changes. Listener errors are collected after notifying remaining subscribers; committed state is not rolled back. Destroy clears subscriptions, refuses further writes and subscriptions, and retains the final readable snapshot.
+| API | Contract |
+| --- | --- |
+| `createStore<T>(initial: T): Store<T>` | Creates an immutable-by-contract snapshot store. |
+| `getSnapshot(): Readonly<T>` | Returns the current snapshot; identity is stable between replacements. |
+| `subscribe(listener: () => void): Cleanup` | Registers an independent subscription without an immediate call; returns an idempotent unsubscribe function. |
+| `setSnapshot(snapshot: T): boolean` | Replaces the snapshot and synchronously notifies listeners; false for `Object.is` equality. |
+| `destroy(): void` | Clears subscriptions; subsequent subscriptions and writes throw. The final snapshot remains readable. |
+| `createCleanupScope(): CleanupScope` | Creates a scope with readonly `disposed`, `add(cleanup: Cleanup): Cleanup`, and `dispose(): void`. |
 
-Cleanup scopes run release functions in reverse registration order and aggregate failures. Registering after disposal immediately invokes the cleanup. Calling a returned release function early prevents a second release.
+`Cleanup` is `() => void`. A `ReadableStore<T>` exposes only the read and subscribe methods. Store methods may be passed without a receiver. Replace snapshots rather than mutating them. Reentrant writes can coalesce; avoid perpetual changes in listeners. Listener failures are aggregated after notification; committed state is not rolled back.
 
-## DOM infrastructure
+Cleanup scopes run pending functions in reverse registration order and aggregate errors. The function returned by `add` releases that registration early. Adding after disposal invokes cleanup immediately.
 
-- `acquireScrollLock(document)` reference-counts locks per document, compensates for a conventional right-side scrollbar and restores owned inline values and CSS priorities. Do not write its owned overflow/padding properties while locked.
-- `viewportBounds(window)` handles visual viewport fallback.
-- `listenToViewport(window, resize, scroll, visualScroll?)` and `observeAnchorVisibility(element, onHidden)` return idempotent releases.
+## Browser utilities
 
-DOM functions receive their owner explicitly. Browser compatibility (including RTL scrollbar placement, mobile scroll lock and focus management) requires integration tests in the relevant component.
+All listener and lock APIs return a cleanup function. Pass the owning document or window explicitly.
 
-## Development
+| API | Contract |
+| --- | --- |
+| `acquireScrollLock(document: Document): Cleanup` | Reference-counted document scroll lock, with conventional right-side scrollbar compensation. Requires an active document and body; restores owned inline styles and priorities. Do not write those styles while locked. |
+| `viewportBounds(view: Window): ViewportBounds` | Returns readonly `width`, `height`, `left`, and `top` numbers in CSS pixels, using the visual viewport when available. |
+| `listenToViewport(view: Window, resize: () => void, scroll: (event: Event) => void, visualScroll?: () => void): Cleanup` | Subscribes to viewport changes. |
+| `observeAnchorVisibility(anchor: Element, onHidden: () => void): Cleanup` | Observes anchor visibility; no-op without IntersectionObserver. |
+| `resolveFormOwner(element: HTMLElement): HTMLFormElement \| null` | Resolves the native form owner or closest form for an element without a form property. |
+| `listenFormReset(element: HTMLElement, reset: () => void, resolve?: () => HTMLFormElement \| null): Cleanup` | Observes the current form owner; defaults to `resolveFormOwner`. |
+| `listenRadioGroupChange(input: HTMLInputElement, reconcile: () => void): Cleanup` | Observes changes in the native radio group. |
 
-`npm install`, `npm test`, `npm pack`. The package does not depend on Vue or React. Use pinned Git revisions or tarballs until npm releases exist. Open-source licensing is pending.
+Form callbacks run after dispatch and default actions; cleanup cancels pending callbacks. Rebind if the control moves to another DOM root. These helpers do not own form values or framework models.
 
-## Native form events
-
-`resolveFormOwner`, `listenFormReset` and `listenRadioGroupChange` support native form controls. The listeners follow current form ownership and native radio grouping, wait until the browser completes dispatch and its default action, and return idempotent cleanup functions that cancel pending callbacks. They do not own a control's value or a framework's model. Rebind after moving a control to a different DOM root.
+License: UNLICENSED; no open-source license is assigned.
