@@ -18,7 +18,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts
-      - run: npm test
+      - name: Run unit tests and report compiled module coverage
+        run: npm run test:coverage
       - name: Verify npm package
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
