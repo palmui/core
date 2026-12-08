@@ -7,3 +7,4 @@ export { viewportBounds, listenToViewport, observeAnchorVisibility } from './vie
 export type { ViewportBounds } from './viewport.js';
 export { resolveFormOwner, listenFormReset, listenRadioGroupChange } from './forms.js';
 export type { FormResetHandler } from './forms.js';
+export { listenOutsideInteraction } from './interaction.js';
