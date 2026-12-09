@@ -45,14 +45,24 @@ test('reentrant updates are delivered in a later nonrecursive notification round
   assert.deepEqual(seen, [1, 2]);
   assert.equal(store.getSnapshot(), 2);
 });
-test('a failing subscriber does not starve other subscribers', () => {
+test('failing subscribers do not starve others, roll back committed state or prevent later writes', () => {
   const store = createStore(0);
-  const failure = new Error('listener failed');
-  let seen = 0;
-  store.subscribe(() => { throw failure; });
-  store.subscribe(() => { seen = store.getSnapshot(); });
-  assert.throws(() => store.setSnapshot(1), err => err instanceof AggregateError && err.errors[0] === failure);
-  assert.equal(seen, 1);
+  const first = new Error('first listener failed'), second = new Error('second listener failed');
+  const seen = [];
+  const stopFirst = store.subscribe(() => { throw first; });
+  store.subscribe(() => seen.push(store.getSnapshot()));
+  const stopSecond = store.subscribe(() => { throw second; });
+  assert.throws(() => store.setSnapshot(1), err => {
+    assert.ok(err instanceof AggregateError);
+    assert.deepEqual(err.errors, [first, second]);
+    return true;
+  });
+  assert.deepEqual(seen, [1]);
+  assert.equal(store.getSnapshot(), 1);
+  stopFirst(); stopSecond();
+  assert.equal(store.setSnapshot(2), true);
+  assert.equal(store.getSnapshot(), 2);
+  assert.deepEqual(seen, [1, 2]);
 });
 test('destroy is idempotent, ends subscriptions, and leaves the final snapshot readable', () => {
   const store = createStore(0);
@@ -80,15 +90,22 @@ test('cleanup scope disposes in LIFO order and individual releases are idempoten
   scope.add(() => calls.push(4))();
   assert.deepEqual(calls, [2, 3, 1, 4]);
 });
-test('cleanup attempts every registered disposer even when one throws', () => {
+test('cleanup attempts every registered disposer and aggregates failures in disposal order', () => {
   const scope = createCleanupScope();
-  let cleaned = false;
-  const failure = new Error('cleanup');
-  scope.add(() => { cleaned = true; });
-  scope.add(() => { throw failure; });
-  assert.throws(() => scope.dispose(), e => e instanceof AggregateError && e.errors[0] === failure);
-  assert.ok(cleaned);
+  const calls = [];
+  const first = new Error('first cleanup'), last = new Error('last cleanup');
+  scope.add(() => { calls.push('first'); throw first; });
+  scope.add(() => calls.push('middle'));
+  scope.add(() => { calls.push('last'); throw last; });
+  assert.throws(() => scope.dispose(), err => {
+    assert.ok(err instanceof AggregateError);
+    assert.deepEqual(err.errors, [last, first]);
+    return true;
+  });
+  assert.deepEqual(calls, ['last', 'middle', 'first']);
+  assert.equal(scope.disposed, true);
   assert.doesNotThrow(() => scope.dispose());
+  assert.deepEqual(calls, ['last', 'middle', 'first']);
 });
 
 test('store uses Object.is for NaN and signed zero snapshots', () => {
