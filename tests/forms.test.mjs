@@ -10,8 +10,10 @@ function rootFixture() {
     emit(type, target, canceled = false) {
       const event = new Event(type, { cancelable: true });
       Object.defineProperty(event, 'target', { value: target });
-      root.dispatchEvent(event);
-      if (canceled) event.preventDefault();
+      // Cancel from a later listener during real dispatch, not from the
+      // test after the event has already finished propagating.
+      if (canceled) root.addEventListener(type, event => event.preventDefault(), { once: true });
+      assert.equal(root.dispatchEvent(event), !canceled);
       return event;
     },
   };
@@ -34,6 +36,9 @@ test('form reset follows the current owner and runs only after native dispatch',
   await turn();
   assert.equal(resets, 2);
   stop(); stop();
+  emit('reset', b);
+  await turn();
+  assert.equal(resets, 2);
 });
 
 test('canceled, obsolete and disposed reset work is ignored', async () => {
@@ -83,10 +88,11 @@ test('form reset captures separate continuations before dispatch completes', asy
   const {root,emit}=rootFixture(), owner={};
   const input={form:owner,getRootNode:()=>root};
   let revision=0;
-  const observed=[];
+  const observed=[],captured=[];
   const stop=listenFormReset(input,{
     capture(){
       const ticket=revision;
+      captured.push(ticket);
       return ()=>observed.push({ticket,current:revision});
     }
   });
@@ -96,6 +102,7 @@ test('form reset captures separate continuations before dispatch completes', asy
   revision++;
   emit('reset',owner);
   revision++;
+  assert.deepEqual(captured,[0,1,2]);
   assert.deepEqual(observed,[]);
   await turn();
   assert.deepEqual(observed,[{ticket:0,current:3},{ticket:2,current:3}]);
