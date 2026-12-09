@@ -19,6 +19,12 @@ test('scroll locks are reference-counted per document and preserve values and pr
   const doc = documentFixture();
   const other = documentFixture(0);
   const a = acquireScrollLock(doc), b = acquireScrollLock(doc), c = acquireScrollLock(other);
+  for (const element of [doc.documentElement, doc.body, other.documentElement, other.body]) {
+    for (const property of ['overflow-x', 'overflow-y']) {
+      assert.equal(element.style.getPropertyValue(property), 'hidden');
+      assert.equal(element.style.getPropertyPriority(property), 'important');
+    }
+  }
   assert.equal(doc.body.style.getPropertyValue('padding-right'), '28px');
   assert.equal(other.body.style.getPropertyValue('padding-right'), '8px');
   assert.equal(doc.documentElement.style.getPropertyValue('overflow-x'), 'hidden');
@@ -30,6 +36,9 @@ test('scroll locks are reference-counted per document and preserve values and pr
   assert.equal(doc.body.style.getPropertyValue('overflow-y'), 'scroll');
   assert.equal(doc.body.style.getPropertyValue('padding-right'), '8px');
   assert.equal(doc.body.style.getPropertyPriority('padding-right'), 'important');
+  assert.equal(doc.documentElement.style.getPropertyValue('overflow-y'), '');
+  assert.equal(doc.body.style.getPropertyValue('overflow-x'), '');
+  assert.equal(doc.body.style.getPropertyPriority('overflow-y'), '');
   assert.equal(other.body.style.getPropertyValue('overflow-y'), 'hidden');
   c();
   assert.equal(other.body.style.getPropertyValue('overflow-y'), 'scroll');
@@ -58,6 +67,7 @@ test('viewport subscriptions are removed from both event targets exactly once', 
   stop(); stop();
   view.dispatchEvent(new Event('resize'));
   view.dispatchEvent(new Event('scroll'));
+  view.visualViewport.dispatchEvent(new Event('resize'));
   view.visualViewport.dispatchEvent(new Event('scroll'));
   assert.deepEqual(calls, ['resize', 'scroll', 'resize', 'visual-scroll']);
 });
@@ -70,8 +80,10 @@ test('visibility observer handles missing APIs and ignores late callbacks after 
   let hidden = 0;
   const stop = observeAnchorVisibility(anchor, () => hidden++);
   assert.equal(observed, anchor);
-  callback([{ target: anchor, isIntersecting: true }]);
+  callback([{ target: anchor, isIntersecting: true }, { target: {}, isIntersecting: false }]);
+  assert.equal(hidden, 0);
   callback([{ target: anchor, isIntersecting: false }]);
+  assert.equal(hidden, 1);
   stop(); stop();
   callback([{ target: anchor, isIntersecting: false }]);
   assert.equal(hidden, 1);
@@ -107,4 +119,30 @@ test('viewport subscription rejects cross-document anchors and rolls back regist
   assert.throws(() => listenToViewport(view, () => calls++, () => calls++, undefined, [{ ownerDocument: { defaultView: new EventTarget() } }]), TypeError);
   view.dispatchEvent(new Event('resize')); view.dispatchEvent(new Event('scroll'));
   assert.equal(calls, 0);
+});
+
+test('visibility observer releases resources if observing the anchor throws', () => {
+  const failure = new Error('observe failed');
+  let disconnected = 0;
+  const anchor = { ownerDocument: { defaultView: {
+    IntersectionObserver: class {
+      observe() { throw failure; }
+      disconnect() { disconnected++; }
+    },
+  } } };
+  assert.throws(() => observeAnchorVisibility(anchor, () => assert.fail('Unexpected notification')), error => error === failure);
+  assert.equal(disconnected, 1);
+});
+
+test('viewport supports a layout-only host without a visual viewport', () => {
+  const view = new EventTarget();
+  const calls = [];
+  const stop = listenToViewport(view, () => calls.push('resize'), event => calls.push(event.type));
+  view.dispatchEvent(new Event('resize'));
+  view.dispatchEvent(new Event('scroll'));
+  assert.deepEqual(calls, ['resize', 'scroll']);
+  stop();
+  view.dispatchEvent(new Event('resize'));
+  view.dispatchEvent(new Event('scroll'));
+  assert.deepEqual(calls, ['resize', 'scroll']);
 });
