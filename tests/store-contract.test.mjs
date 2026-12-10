@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore, createCleanupScope } from '../dist/index.js';
+
+test('new subscriptions start with the next notification round, and reentrant writes report replacements', () => {
+  const store = createStore(0);
+  const seen = [], results = [];
+  let stopLate;
+  const stop = store.subscribe(() => {
+    const value = store.getSnapshot();
+    seen.push(['first', value]);
+    if (value === 1) {
+      stopLate = store.subscribe(() => seen.push(['late', store.getSnapshot()]));
+      results.push(store.setSnapshot(2), store.setSnapshot(2));
+    }
+  });
+  try {
+    assert.equal(store.setSnapshot(1), true);
+    assert.deepEqual(results, [true, false]);
+    assert.deepEqual(seen, [['first', 1], ['first', 2], ['late', 2]]);
+    assert.equal(store.getSnapshot(), 2);
+    assert.equal(store.setSnapshot(3), true);
+    assert.deepEqual(seen, [['first', 1], ['first', 2], ['late', 2], ['first', 3], ['late', 3]]);
+  } finally { stop(); stopLate?.(); store.destroy(); }
+});
+
+test('a destroyed store rejects even an identical snapshot without notifying retired subscribers', () => {
+  const initial = Object.freeze({ value: 1 });
+  const store = createStore(initial);
+  const stop = store.subscribe(() => assert.fail('Destroyed subscriber must not run'));
+  store.destroy();
+  assert.throws(() => store.setSnapshot(initial), /destroyed/);
+  assert.throws(() => store.setSnapshot({ value: 1 }), /destroyed/);
+  assert.equal(store.getSnapshot(), initial);
+  stop();
+});
+
+test('a release is already inactive during its callback and remains inactive after failure', () => {
+  const scope = createCleanupScope();
+  const failure = new Error('resource cleanup failed');
+  const calls = [];
+  const release = scope.add(() => {
+    calls.push('release');
+    if (calls.length === 1) release();
+    throw failure;
+  });
+  assert.throws(() => release(), error => error === failure);
+  assert.deepEqual(calls, ['release']);
+  assert.doesNotThrow(() => release());
+  scope.add(() => calls.push('remaining'));
+  scope.dispose();
+  assert.deepEqual(calls, ['release', 'remaining']);
+});
+
+test('disposal marks the scope closed before invoking callbacks and handles reentrant registration immediately', () => {
+  const scope = createCleanupScope();
+  const calls = [];
+  scope.add(() => calls.push('first'));
+  scope.add(() => {
+    calls.push('last');
+    assert.equal(scope.disposed, true);
+    const late = scope.add(() => calls.push('late'));
+    assert.deepEqual(calls, ['last', 'late']);
+    late();
+    scope.dispose();
+    calls.push('returned');
+  });
+  scope.dispose();
+  assert.equal(scope.disposed, true);
+  assert.deepEqual(calls, ['last', 'late', 'returned', 'first']);
+  const failure = new Error('late registration failed');
+  assert.throws(() => scope.add(() => { throw failure; }), error => error === failure);
+  assert.equal(scope.disposed, true);
+  assert.doesNotThrow(() => scope.dispose());
+});
