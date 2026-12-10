@@ -10,20 +10,20 @@ export function listenOutsideInteraction(roots: readonly Element[], callback: (e
   if (!document || elements.some(element => !element.isConnected || element.ownerDocument !== document)) {
     throw new TypeError('Outside interaction requires connected elements in one document');
   }
-  const trees = new Map<Document | ShadowRoot, Set<Element>>();
+  const trees = new Set<Document | ShadowRoot>();
+  const hosts = new Set<Element>();
   for (const element of elements) {
     let boundary = element;
     for (;;) {
       const tree = boundary.getRootNode() as Document | ShadowRoot;
-      let boundaries = trees.get(tree);
-      if (!boundaries) trees.set(tree, boundaries = new Set());
-      boundaries.add(boundary);
+      trees.add(tree);
       if (!('host' in tree)) break;
       boundary = tree.host;
+      hosts.add(boundary);
     }
   }
   const scope = createCleanupScope();
-  type Decision = { resolved: boolean; pending: Element[] };
+  type Decision = { resolved: boolean; pending: Set<Element>; visited: Set<Element> };
   const decisions = new WeakMap<Event, Decision>();
   const live = () => !scope.disposed && elements.every(element => element.isConnected);
   const eventTypes = focus ? ['pointerdown', 'focusin'] : ['pointerdown'];
@@ -35,7 +35,7 @@ export function listenOutsideInteraction(roots: readonly Element[], callback: (e
     }
   }
   try {
-    for (const [tree, boundaries] of trees) {
+    for (const tree of trees) {
       on(tree, event => {
         if (!live()) return;
         const path = event.composedPath();
@@ -45,7 +45,7 @@ export function listenOutsideInteraction(roots: readonly Element[], callback: (e
         const hasOuter = index >= 0 && path.slice(index + 1).some(node => trees.has(node as Document | ShadowRoot));
         let decision = hasOuter ? decisions.get(event) : undefined;
         if (!decision) {
-          decision = { resolved: false, pending: [] };
+          decision = { resolved: false, pending: new Set(), visited: new Set() };
           decisions.set(event, decision);
         }
         if (decision.resolved) return;
@@ -53,20 +53,28 @@ export function listenOutsideInteraction(roots: readonly Element[], callback: (e
           decision.resolved = true;
           return;
         }
-        // A closed root retargets internal events to its host. Defer only
-        // the ambiguous case; its root capture listener will refine it.
-        decision.pending = [...boundaries].filter(boundary => path.includes(boundary));
-        if (decision.pending.length) return;
+        // A slotted host can lead through an observed root that is not its
+        // DOM ancestor. Keep all unresolved hosts on the composed path until
+        // their own root capture (or host fallback) can refine the decision.
+        if ('host' in tree) {
+          decision.visited.add(tree.host);
+          decision.pending.delete(tree.host);
+        }
+        for (const node of path) {
+          const host = node as Element;
+          if (hosts.has(host) && !decision.visited.has(host)) decision.pending.add(host);
+        }
+        if (decision.pending.size) return;
         decision.resolved = true;
         callback(event);
       }, true);
     }
-    for (const tree of trees.keys()) {
+    for (const tree of trees) {
       if (!('host' in tree)) continue;
       const host = tree.host;
       on(host, event => {
         const decision = decisions.get(event);
-        if (!live() || !decision || decision.resolved || !decision.pending.includes(host)) return;
+        if (!live() || !decision || decision.resolved || !decision.pending.has(host)) return;
         // A direct host interaction (or a light-DOM child outside the
         // shadow tree) never reaches its root capture listener. Resolve
         // here, after the opportunity for shadow-local refinement.
