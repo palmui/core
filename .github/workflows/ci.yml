@@ -32,3 +32,27 @@ jobs:
           cp "$GITHUB_WORKSPACE/tests/consumer/consumer-contract.mts" .
           node --test package-runtime.test.mjs
           "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM,DOM.Iterable consumer-contract.mts
+  browser-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm install --ignore-scripts
+      - run: |
+          ./node_modules/.bin/tsc --version
+          npm run build
+      - name: Install pinned browser test runner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/core-browser"
+          "$RUNNER_TEMP/core-browser/bin/python" -m pip install playwright==1.57.0
+          "$RUNNER_TEMP/core-browser/bin/python" -m playwright install --with-deps "${{ matrix.engine }}"
+      - name: Native browser contracts
+        run: |
+          "$RUNNER_TEMP/core-browser/bin/python" tests/browser/contracts.py --browser "${{ matrix.engine }}"
