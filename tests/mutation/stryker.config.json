@@ -1,0 +1,13 @@
+{
+  "mutate": ["dist/*.js"],
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --test --test-concurrency=1 tests/*.test.mjs"
+  },
+  "coverageAnalysis": "off",
+  "concurrency": 3,
+  "timeoutMS": 5000,
+  "timeoutFactor": 3,
+  "reporters": ["clear-text", "progress", "json"],
+  "jsonReporter": { "fileName": "reports/mutation.json" }
+}

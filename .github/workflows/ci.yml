@@ -56,3 +56,43 @@ jobs:
       - name: Native browser contracts
         run: |
           "$RUNNER_TEMP/core-browser/bin/python" tests/browser/contracts.py --browser "${{ matrix.engine }}"
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: |
+          npm install --ignore-scripts
+          ./node_modules/.bin/tsc --version
+          npm run build
+      - name: Prepare isolated mutation project
+        run: |
+          work="$RUNNER_TEMP/core-mutation"
+          mkdir -p "$work/dist" "$work/tests"
+          cp dist/*.js "$work/dist/"
+          cp tests/*.test.mjs "$work/tests/"
+          cp tests/mutation/stryker.config.json "$work/"
+          cd "$work"
+          printf '{"private":true,"type":"module"}\n' > package.json
+          npm install --ignore-scripts --save-dev --save-exact @stryker-mutator/core@10.1.1
+          ./node_modules/.bin/stryker --version
+          node --test --test-concurrency=1 tests/*.test.mjs
+      - name: Mutate all compiled runtime modules
+        run: |
+          cd "$RUNNER_TEMP/core-mutation"
+          ./node_modules/.bin/stryker run stryker.config.json
+      - name: Archive raw mutation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-mutation-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/core-mutation/reports/mutation.json
+            ${{ runner.temp }}/core-mutation/package-lock.json
+          if-no-files-found: warn
+          retention-days: 7
