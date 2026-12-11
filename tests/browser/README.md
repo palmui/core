@@ -49,3 +49,14 @@ containment, outside pointer delivery, pointer-only focus filtering and
 idempotent cleanup. The input is trusted browser-generated touch emulation,
 not a physical touchscreen or iOS/Android device result. Headed Chromium on
 Linux does not establish other OS/engine scrollbar metrics.
+
+## Additional audit platforms
+
+The audit-only platform workflow runs the existing positive-width scrollbar
+contract in headed Firefox/WebKit on Linux and Chromium on Windows and macOS.
+The separate `platform_scrollbars.py` runner reuses the same fixture and
+assertions, without hard-coding the operating system's scrollbar width. It
+requires a real positive measured width and fails rather than silently
+substituting overlay scrollbars. On the ephemeral macOS runner the OS is
+configured to show scrollbars; on Linux a virtual display is used. Physical
+touch hardware and real Safari on a device remain separate evidence.
