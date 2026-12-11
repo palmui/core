@@ -22,3 +22,17 @@ existing local browser. CI uses the Playwright-pinned engines and emits each
 engine version and case result. The headless Linux matrix does not establish
 real Safari/iOS, touch-device, or OS-specific scrollbar behavior. The package
 consumer suite independently verifies actual package exports and ESM resolution.
+
+## Shared-shadow traversal diagnostics
+
+After building, run `python tests/browser/performance.py` with the same pinned
+Chromium/Playwright environment. The Chromium CI job reports all nine workload
+combinations (depth 2, 8, 16; 1, 100, 1000 anchors), four warm-up batches and nine
+measured batches of twenty subscribe/release cycles each. Use `--compare-dist`
+with another independently built or intentionally mutated compiled directory
+to compare on the same page in alternating order. `--executable-path` supports
+a local browser. Measurements include raw timings and a separate count of
+actual native getRootNode calls; the temporary forwarding wrapper is restored
+before timing. Each workload also checks local scroll delivery and retired
+subscription inactivity. The counters and timings are diagnostic, not a
+fixed implementation contract or an unapproved CI regression threshold.

@@ -58,6 +58,10 @@ jobs:
       - name: Native browser contracts
         run: |
           "$RUNNER_TEMP/core-browser/bin/python" tests/browser/contracts.py --browser "${{ matrix.engine }}"
+      - name: Shared-shadow traversal performance diagnostic
+        if: matrix.engine == 'chromium'
+        run: |
+          "$RUNNER_TEMP/core-browser/bin/python" tests/browser/performance.py
   mutation:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
