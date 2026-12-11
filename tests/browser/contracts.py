@@ -307,6 +307,29 @@ def scroll_lock(page):
     }''')
 
 
+def direct_shadow_root_event(page):
+    page.evaluate('''()=>{
+      document.body.innerHTML='<div id="outer"><div id="inner"></div></div>';
+      const outerHost=document.querySelector('#outer'),innerHost=document.querySelector('#inner');
+      const outer=outerHost.attachShadow({mode:'closed'}),inner=innerHost.attachShadow({mode:'closed'});
+      outer.innerHTML='<section id="wrapper"><slot></slot></section><button id="outside">Outside</button>';
+      inner.innerHTML='<div id="surface">Protected</div>';
+      const wrapper=outer.querySelector('#wrapper'),surface=inner.querySelector('#surface');
+      check(outer.querySelector('slot').assignedElements().includes(innerHost),'actual slot assignment');
+      const event=new PointerEvent('pointerdown',{bubbles:true,composed:true});
+      const stop=core.listenOutsideInteraction([wrapper,surface],e=>record.push(e),false);
+      try {
+        // Programmatic dispatch on a real ShadowRoot. The protected slot
+        // ancestor is part of the composed path; no outside callback is due.
+        for(let i=0;i<2;i++){
+          inner.dispatchEvent(event);check(record.length===0,'protected root dispatch stays inside');
+        }
+        outer.querySelector('#outside').dispatchEvent(event);
+        check(record.length===1 && record[0]===event,'same event can later be outside');
+      } finally { stop(); }
+    }''')
+
+
 CASES = {
     'native_reset': reset,
     'canceled_reset': lambda page: reset(page, True),
@@ -324,6 +347,7 @@ CASES = {
     'viewport_scroll': viewport_scroll,
     'visibility': visibility,
     'scroll_lock': scroll_lock,
+    'direct_shadow_root_event': direct_shadow_root_event,
 }
 
 
