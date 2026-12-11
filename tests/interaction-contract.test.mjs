@@ -85,3 +85,25 @@ test('registration failure rolls back every previously installed interaction lis
   assert.throws(() => listenOutsideInteraction([element(inner)], () => assert.fail('Unexpected outside callback')), error => error === failure);
   for (const target of [doc, outerHost, outer, innerHost, inner]) assert.deepEqual(signature(target), []);
 });
+
+test('an outside sibling in a closed root is reported even when propagation stops at the target', () => {
+  const { doc, outerHost: host, outer: root, element } = fixture();
+  const a = element(root), b = element(root);
+  function capture(event, target) {
+    doc.deliver(event, [host, doc], true);
+    root.deliver(event, [target, root, host, doc], true);
+  }
+  const received = [];
+  const stop = listenOutsideInteraction([a], event => received.push(event));
+  try {
+    for (const type of ['pointerdown', 'focusin']) {
+      const event = { type };
+      // Capturing listeners are reached; target stopPropagation prevents host fallback.
+      capture(event, b);
+      assert.equal(received.at(-1), event);
+    }
+    assert.equal(received.length, 2);
+    capture({ type: 'pointerdown' }, a);
+    assert.equal(received.length, 2);
+  } finally { stop(); }
+});
