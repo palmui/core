@@ -214,3 +214,28 @@ test('radio reconciliation follows a changed form association without rebinding 
     assert.equal(calls, 1);
   } finally { stop(); }
 });
+
+test('viewport subscription rolls back all earlier listeners if visual scroll registration fails', () => {
+  const view = eventBoundary(), visual = eventBoundary();
+  view.visualViewport = visual;
+  const failure = new Error('visual scroll listener registration failed');
+  const original = visual.addEventListener;
+  visual.addEventListener = function (type, handler, options) {
+    if (type === 'scroll') throw failure;
+    return original(type, handler, options);
+  };
+  const unexpected = () => assert.fail('an unsuccessful subscription must not receive events');
+  assert.throws(() => listenToViewport(view, unexpected, unexpected, unexpected), error => error === failure);
+  assert.deepEqual(signature(view), []);
+  assert.deepEqual(signature(visual), []);
+  visual.addEventListener = original;
+  const events = [];
+  const stop = listenToViewport(view, () => events.push('resize'), () => events.push('scroll'), () => events.push('visual-scroll'));
+  try {
+    view.emit('resize', {});
+    visual.emit('scroll', {});
+    assert.deepEqual(events, ['resize', 'visual-scroll']);
+  } finally { stop(); }
+  assert.deepEqual(signature(view), []);
+  assert.deepEqual(signature(visual), []);
+});
