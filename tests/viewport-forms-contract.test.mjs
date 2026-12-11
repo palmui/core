@@ -239,3 +239,10 @@ test('viewport subscription rolls back all earlier listeners if visual scroll re
   assert.deepEqual(signature(view), []);
   assert.deepEqual(signature(visual), []);
 });
+
+test('anchor visibility is a safe no-op when the active window has no IntersectionObserver', () => {
+  const anchor = { ownerDocument: { defaultView: {} } };
+  const stop = observeAnchorVisibility(anchor, () => assert.fail('an unavailable observer cannot notify'));
+  assert.equal(typeof stop, 'function');
+  assert.doesNotThrow(() => { stop(); stop(); });
+});
