@@ -58,6 +58,10 @@ jobs:
       - name: Native browser contracts
         run: |
           "$RUNNER_TEMP/core-browser/bin/python" tests/browser/contracts.py --browser "${{ matrix.engine }}"
+      - name: Classic scrollbar and emulated touch contracts
+        if: matrix.engine == 'chromium'
+        run: |
+          xvfb-run -a "$RUNNER_TEMP/core-browser/bin/python" tests/browser/platform_contracts.py
       - name: Shared-shadow traversal performance diagnostic
         if: matrix.engine == 'chromium'
         run: |

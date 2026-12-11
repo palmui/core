@@ -36,3 +36,16 @@ actual native getRootNode calls; the temporary forwarding wrapper is restored
 before timing. Each workload also checks local scroll delivery and retired
 subscription inactivity. The counters and timings are diagnostic, not a
 fixed implementation contract or an unapproved CI regression threshold.
+
+## Additional Chromium platform contracts
+
+Run `xvfb-run -a python tests/browser/platform_contracts.py` in the same pinned
+Playwright environment (or use an existing Linux display and the Python command
+without Xvfb). The Chromium CI job exercises real headed scrollbar geometry
+with a strictly positive measured width, compensation and exact restoration
+of inline properties and priorities. A separate narrow touch-enabled browser
+context uses Playwright touchscreen input to test protected ancestor
+containment, outside pointer delivery, pointer-only focus filtering and
+idempotent cleanup. The input is trusted browser-generated touch emulation,
+not a physical touchscreen or iOS/Android device result. Headed Chromium on
+Linux does not establish other OS/engine scrollbar metrics.
