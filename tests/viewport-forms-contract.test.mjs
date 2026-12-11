@@ -193,3 +193,24 @@ test('radio reconciliation follows a renamed group without rebinding in the same
     assert.equal(calls, 1);
   } finally { stop(); }
 });
+
+test('radio reconciliation follows a changed form association without rebinding in the same root', t => {
+  const timers = timerBoundary(t), root = eventBoundary(), firstForm = {}, secondForm = {};
+  const radio = { tagName: 'INPUT', type: 'radio', name: 'choice', form: firstForm, getRootNode: () => root };
+  const oldPeer = { ...radio }, newPeer = { ...radio, form: secondForm };
+  let calls = 0;
+  const stop = listenRadioGroupChange(radio, () => calls++);
+  const emit = target => root.emit('change', { target, defaultPrevented: false });
+  try {
+    emit(oldPeer);
+    radio.form = secondForm;
+    timers.drain();
+    assert.equal(calls, 0, 'a pending change in the previous form no longer affects this radio');
+    emit(oldPeer);
+    timers.drain();
+    assert.equal(calls, 0);
+    emit(newPeer);
+    timers.drain();
+    assert.equal(calls, 1);
+  } finally { stop(); }
+});
