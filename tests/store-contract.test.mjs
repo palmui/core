@@ -91,3 +91,18 @@ test('releasing one of two subscriptions to the same callback repeatedly never r
   assert.deepEqual(seen, [1, 1, 2]);
   store.destroy();
 });
+
+test('duplicate cleanup registrations each execute independently exactly once', () => {
+  const scope = createCleanupScope();
+  const seen = [];
+  const cleanup = () => seen.push('cleanup');
+  const releaseFirst = scope.add(cleanup);
+  const releaseSecond = scope.add(cleanup);
+  releaseFirst();
+  releaseFirst();
+  assert.deepEqual(seen, ['cleanup']);
+  scope.dispose();
+  assert.deepEqual(seen, ['cleanup', 'cleanup']);
+  releaseSecond();
+  assert.deepEqual(seen, ['cleanup', 'cleanup']);
+});
