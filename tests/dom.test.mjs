@@ -45,9 +45,29 @@ test('scroll locks are reference-counted per document and preserve values and pr
 });
 test('scroll lock rejects unavailable document without mutating it', () => {
   const doc = documentFixture();
+  const view = doc.defaultView;
+  const styles = () => [doc.documentElement, doc.body].map(element =>
+    ['overflow-x', 'overflow-y', 'padding-right'].map(property =>
+      [element.style.getPropertyValue(property), element.style.getPropertyPriority(property)]));
+  const before = styles();
   doc.defaultView = null;
   assert.throws(() => acquireScrollLock(doc), /active document/);
   assert.equal(doc.documentElement.style.getPropertyValue('overflow-x'), 'auto');
+  assert.deepEqual(styles(), before);
+  // Rejection must not leave a cached, half-acquired lock on this document.
+  doc.defaultView = view;
+  const release = acquireScrollLock(doc);
+  try {
+    for (const element of [doc.documentElement, doc.body]) {
+      for (const property of ['overflow-x', 'overflow-y']) {
+        assert.equal(element.style.getPropertyValue(property), 'hidden');
+        assert.equal(element.style.getPropertyPriority(property), 'important');
+      }
+    }
+    assert.equal(doc.body.style.getPropertyValue('padding-right'), '28px');
+    assert.equal(doc.body.style.getPropertyPriority('padding-right'), 'important');
+  } finally { release(); }
+  assert.deepEqual(styles(), before);
 });
 test('viewport prefers the visual viewport, with a layout fallback', () => {
   const view = { innerWidth: 1024, innerHeight: 768 };
