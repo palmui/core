@@ -330,6 +330,32 @@ def direct_shadow_root_event(page):
     }''')
 
 
+def unassigned_host_redispatch(page):
+    page.evaluate('''()=>{
+      document.body.innerHTML='<div id="outer"><div id="inner"></div></div>';
+      const outerHost=document.querySelector('#outer'),innerHost=document.querySelector('#inner');
+      const outer=outerHost.attachShadow({mode:'closed'}),inner=innerHost.attachShadow({mode:'closed'});
+      outer.innerHTML='<div id="outerSurface">Protected outer</div>';
+      inner.innerHTML='<div id="innerSurface">Protected inner</div>';
+      const outerSurface=outer.querySelector('#outerSurface'),innerSurface=inner.querySelector('#innerSurface');
+      check(innerHost.assignedSlot===null && innerHost.isConnected,'connected unassigned light host');
+      const event=new PointerEvent('pointerdown',{bubbles:true,composed:true});
+      const stop=core.listenOutsideInteraction([outerSurface,innerSurface],e=>record.push(e),false);
+      try {
+        // The unrendered light child can still receive a legal synthetic DOM
+        // dispatch. Neither protected surface contains the target. Count
+        // notifications only; the fallback delivery phase is not specified.
+        innerHost.dispatchEvent(event);
+        check(record.length===1 && record[0]===event,'one outside notification');
+        innerHost.dispatchEvent(event);
+        check(record.length===2 && record[1]===event,'one notification for each redispatch');
+        innerSurface.dispatchEvent(event);
+        check(record.length===2,'protected surface is inside');
+      } finally { stop(); }
+      innerHost.dispatchEvent(event);check(record.length===2,'retired subscription is inactive');
+    }''')
+
+
 CASES = {
     'native_reset': reset,
     'canceled_reset': lambda page: reset(page, True),
@@ -348,6 +374,7 @@ CASES = {
     'visibility': visibility,
     'scroll_lock': scroll_lock,
     'direct_shadow_root_event': direct_shadow_root_event,
+    'unassigned_host_redispatch': unassigned_host_redispatch,
 }
 
 
