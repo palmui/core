@@ -110,3 +110,65 @@ jobs:
             ${{ runner.temp }}/core-mutation/package-lock.json
           if-no-files-found: warn
           retention-days: 7
+  modal-consumer:
+    # Core-only integration against a fixed downstream source and its original
+    # Tokens pin. Never modify a consumer branch or publish a package.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: palmui/modal
+          ref: ee96f63a2b90a2fb5001868df60481ca8b6db701
+          path: .audit-consumers/modal
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: palmui/tokens
+          ref: 1cf81476c9bd078bc2ac2c74eced886d48d061e4
+          path: .audit-consumers/tokens
+          persist-credentials: false
+      - name: Pack exact Core and compatible Tokens snapshots
+        run: |
+          git rev-parse HEAD
+          git -C .audit-consumers/modal rev-parse HEAD
+          git -C .audit-consumers/tokens rev-parse HEAD
+          npm install --ignore-scripts
+          npm pack --pack-destination "$RUNNER_TEMP"
+          (cd .audit-consumers/tokens && npm pack --pack-destination "$RUNNER_TEMP")
+          sha256sum "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz"
+      - name: Install pinned Modal consumer dependencies
+        working-directory: .audit-consumers/modal
+        run: |
+          npm install --ignore-scripts --save-exact \
+            "$RUNNER_TEMP/palmui-core-0.1.0.tgz" \
+            "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" \
+            "focus-trap@8.2.6" "tabbable@6.5.2"
+          npm ls @palmui/core @palmui/tokens focus-trap tabbable --all
+          node --input-type=module -e "import assert from 'node:assert/strict'; import {readFileSync,readdirSync} from 'node:fs'; import {join} from 'node:path'; const root=process.cwd(); for(const f of readdirSync('../../dist').filter(n=>n.endsWith('.js')||n.endsWith('.d.ts'))) assert.deepEqual(readFileSync(join(root,'node_modules/@palmui/core/dist',f)),readFileSync(join(root,'../../dist',f)),f); for(const [name,version] of [['focus-trap','8.2.6'],['tabbable','6.5.2']]) assert.equal(JSON.parse(readFileSync(join(root,'node_modules',name,'package.json'),'utf8')).version,version); console.log('Installed Core runtime and declarations match the audit build');"
+          ./node_modules/.bin/tsc --version
+          npm run build
+      - name: Install Modal's pinned browser engines
+        working-directory: .audit-consumers/modal
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Existing native Modal DOM contracts against audit Core
+        working-directory: .audit-consumers/modal
+        run: |
+          npm run test:browser -- --reporter=list
+          npx playwright test --config playwright.compatibility.config.mjs --reporter=list
+      - name: Archive integration dependency evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-modal-consumer-${{ github.sha }}
+          path: |
+            .audit-consumers/modal/package-lock.json
+            .audit-consumers/modal/test-results/
+          if-no-files-found: warn
+          retention-days: 7
