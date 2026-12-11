@@ -73,3 +73,21 @@ test('disposal marks the scope closed before invoking callbacks and handles reen
   assert.equal(scope.disposed, true);
   assert.doesNotThrow(() => scope.dispose());
 });
+
+test('releasing one of two subscriptions to the same callback repeatedly never releases the other', () => {
+  const store = createStore(0);
+  const seen = [];
+  const listener = () => seen.push(store.getSnapshot());
+  const releaseFirst = store.subscribe(listener);
+  const releaseSecond = store.subscribe(listener);
+  store.setSnapshot(1);
+  assert.deepEqual(seen, [1, 1]);
+  releaseFirst();
+  releaseFirst();
+  store.setSnapshot(2);
+  assert.deepEqual(seen, [1, 1, 2]);
+  releaseSecond();
+  store.setSnapshot(3);
+  assert.deepEqual(seen, [1, 1, 2]);
+  store.destroy();
+});
