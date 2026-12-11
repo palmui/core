@@ -53,11 +53,16 @@ jobs:
         run: |
           defaults write -g AppleShowScrollBars -string Always
           defaults read -g AppleShowScrollBars
-      - name: Headed Linux scrollbar contract
-        if: runner.os == 'Linux'
+      - name: Headed Linux Firefox classic scrollbar contract
+        if: runner.os == 'Linux' && matrix.engine == 'firefox'
         env:
           GTK_OVERLAY_SCROLLING: '0'
         run: xvfb-run -a python tests/browser/platform_scrollbars.py --browser "${{ matrix.engine }}"
+      - name: Headed Linux WebKit CSS-styled scrollbar geometry
+        if: runner.os == 'Linux' && matrix.engine == 'webkit'
+        env:
+          GTK_OVERLAY_SCROLLING: '0'
+        run: xvfb-run -a python tests/browser/platform_scrollbars.py --browser webkit --custom-scrollbar
       - name: Headed Windows or macOS scrollbar contract
         if: runner.os != 'Linux'
         run: python tests/browser/platform_scrollbars.py --browser "${{ matrix.engine }}"

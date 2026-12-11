@@ -60,3 +60,11 @@ requires a real positive measured width and fails rather than silently
 substituting overlay scrollbars. On the ephemeral macOS runner the OS is
 configured to show scrollbars; on Linux a virtual display is used. Physical
 touch hardware and real Safari on a device remain separate evidence.
+
+The unconfigured headed Linux Firefox/WebKit runners initially measured zero
+width. Firefox now selects classic scrollbars in its isolated test profile
+(see [Firefox platform documentation](https://source.firefox.dev/docs/ai-agent-tools/skills/desktop-probing/references/platform-linux.html)).
+For WebKit the additional diagnostic uses a CSS-styled scrollbar to request
+real positive layout width; it does not establish native OS scrollbar
+styling. Both still execute the original strict positive-width assertions.
+The normal headless three-engine matrix continues to check overlay behavior.
