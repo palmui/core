@@ -356,6 +356,30 @@ def unassigned_host_redispatch(page):
     }''')
 
 
+def detached_shadow_scroll(page):
+    page.evaluate('''()=>{
+      // A detached shadow tree still belongs to this document. Dispatch a
+      // synthetic scroll directly on its inner root: no Window is in the path.
+      const outerHost=document.createElement('div'),outer=outerHost.attachShadow({mode:'closed'});
+      const innerHost=document.createElement('div');outer.append(innerHost);
+      const inner=innerHost.attachShadow({mode:'closed'}),anchor=document.createElement('div');inner.append(anchor);
+      check(!anchor.isConnected && anchor.ownerDocument===document,'detached same-document anchor');
+      const stop=core.listenToViewport(window,()=>{},event=>record.push(event),undefined,[anchor]);
+      const local=new Event('scroll',{bubbles:true,composed:false});
+      const crossing=new Event('scroll',{bubbles:true,composed:true});
+      try {
+        inner.dispatchEvent(local);
+        check(record.length===1 && record[0]===local,'local root scroll once');
+        inner.dispatchEvent(crossing);
+        check(record.length===2 && record[1]===crossing,'cross-root scroll once');
+        inner.dispatchEvent(crossing);
+        check(record.length===3 && record[2]===crossing,'redispatch scroll once');
+      } finally { stop();stop(); }
+      inner.dispatchEvent(crossing);
+      check(record.length===3,'retired scroll subscription inactive');
+    }''')
+
+
 CASES = {
     'native_reset': reset,
     'canceled_reset': lambda page: reset(page, True),
@@ -375,6 +399,7 @@ CASES = {
     'scroll_lock': scroll_lock,
     'direct_shadow_root_event': direct_shadow_root_event,
     'unassigned_host_redispatch': unassigned_host_redispatch,
+    'detached_shadow_scroll': detached_shadow_scroll,
 }
 
 
