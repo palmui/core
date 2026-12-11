@@ -171,3 +171,25 @@ test('radio reconciliation ignores invalid event targets, reassigned roots and c
   } finally { stop(); }
   assert.deepEqual(signature(root), []);
 });
+
+test('radio reconciliation follows a renamed group without rebinding in the same root', t => {
+  const timers = timerBoundary(t), root = eventBoundary(), form = {};
+  const radio = { tagName: 'INPUT', type: 'radio', name: 'before', form, getRootNode: () => root };
+  const oldPeer = { ...radio }, newPeer = { ...radio, name: 'after' };
+  let calls = 0;
+  const stop = listenRadioGroupChange(radio, () => calls++);
+  const emit = target => root.emit('change', { target, defaultPrevented: false });
+  try {
+    emit(oldPeer);
+    radio.name = 'after';
+    timers.drain();
+    assert.equal(calls, 0, 'work from the former group must not reconcile the renamed radio');
+    emit(oldPeer);
+    timers.drain();
+    assert.equal(calls, 0);
+    emit(newPeer);
+    assert.equal(calls, 0, 'reconciliation is deferred');
+    timers.drain();
+    assert.equal(calls, 1);
+  } finally { stop(); }
+});
