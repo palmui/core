@@ -68,3 +68,10 @@ For WebKit the additional diagnostic uses a CSS-styled scrollbar to request
 real positive layout width; it does not establish native OS scrollbar
 styling. Both still execute the original strict positive-width assertions.
 The normal headless three-engine matrix continues to check overlay behavior.
+
+The next Firefox profile also explicitly selects a classic non-native theme
+and size override (see Mozilla [bug 1952642](https://bugzilla.mozilla.org/show_bug.cgi?id=1952642)).
+It disables viewport emulation and explicitly makes the document root scroll.
+This is labeled configured-classic, not the default GTK system theme.
+The original positive-width, compensation, priority and restoration assertions
+are unchanged. A failure logs actual geometry and still fails the job.

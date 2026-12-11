@@ -27,20 +27,39 @@ def main():
                 'widget.gtk.overlay-scrollbars.enabled': False,
                 'ui.useOverlayScrollbars': 0,
                 'layout.testing.scrollbars.always-hidden': False,
+                'widget.non-native-theme.scrollbar.style': 4,
+                'widget.non-native-theme.scrollbar.size.override': 16,
             }
         if args.executable_path:
             options['executable_path'] = args.executable_path
         browser = getattr(pw, args.browser).launch(**options)
+        fixture = ('css-custom' if args.custom_scrollbar else
+                   'configured-classic' if args.browser == 'firefox' else 'system-classic')
         print(json.dumps({'platform': platform.platform(), 'engine': args.browser,
-                          'version': browser.version,
-                          'scrollbar_fixture': 'css-custom' if args.custom_scrollbar else 'system-classic'}), flush=True)
+                          'version': browser.version, 'scrollbar_fixture': fixture}), flush=True)
         try:
-            page = browser.new_page(viewport={'width': 800, 'height': 600})
+            # Keep Gecko's real headed window dimensions instead of emulating
+            # a viewport. The assertions use measured geometry, not 800x600.
+            page = browser.new_page(no_viewport=True) if args.browser == 'firefox' else browser.new_page(viewport={'width': 800, 'height': 600})
             try:
                 prepare(page, entry)
                 if args.custom_scrollbar:
                     page.add_style_tag(content='html::-webkit-scrollbar { width: 18px; height: 18px; }')
-                result = classic_scrollbar(page)
+                if args.browser == 'firefox':
+                    # Make the root's vertical scrollbar explicit; a body
+                    # scrollbar is not necessarily a viewport scrollbar.
+                    page.add_style_tag(content='html { overflow-y: scroll; scrollbar-width: auto; }')
+                try:
+                    result = classic_scrollbar(page)
+                except Exception:
+                    print('GEOMETRY', json.dumps(page.evaluate('''() => ({
+                      innerWidth, innerHeight, clientWidth: document.documentElement.clientWidth,
+                      scrollHeight: document.documentElement.scrollHeight,
+                      rootOverflow: getComputedStyle(document.documentElement).overflowY,
+                      bodyOverflow: getComputedStyle(document.body).overflowY,
+                      scrollbarWidth: getComputedStyle(document.documentElement).scrollbarWidth
+                    })''')), flush=True)
+                    raise
                 print('PASS classic_scrollbar', json.dumps(result), flush=True)
             finally:
                 page.close()
