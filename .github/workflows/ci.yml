@@ -28,3 +28,7 @@ jobs:
           npm init -y >/dev/null
           npm install --ignore-scripts --offline "$RUNNER_TEMP/palmui-core-0.1.0.tgz"
           node --input-type=module -e "import { createStore } from '@palmui/core'; import assert from 'node:assert/strict'; assert.equal(createStore(42).getSnapshot(),42);"
+          cp "$GITHUB_WORKSPACE/tests/consumer/package-runtime.test.mjs" .
+          cp "$GITHUB_WORKSPACE/tests/consumer/consumer-contract.mts" .
+          node --test package-runtime.test.mjs
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM,DOM.Iterable consumer-contract.mts
