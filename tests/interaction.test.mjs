@@ -52,6 +52,14 @@ test('multiple protected surfaces, ancestor containment and pointer-only mode', 
   ]);
   fire(doc, [anchor, doc]); nested(popup);
   assert.equal(calls, 0);
+  // Neither descendant is itself a registered protected surface.
+  const anchorChild = element(doc), popupChild = element(doc, root);
+  fire(doc, [anchorChild, anchor, doc]);
+  dispatch([
+    [doc, [host, doc]], [root, [popupChild, popup, root, host, doc]],
+    [host, [host, doc]],
+  ]);
+  assert.equal(calls, 0);
   nested(sibling); assert.equal(calls, 1);
   fire(doc, [element(doc), doc], 'focusin'); assert.equal(calls, 1);
   popup.isConnected = false; fire(doc, [element(doc), doc]); assert.equal(calls, 1);
