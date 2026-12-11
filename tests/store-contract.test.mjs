@@ -106,3 +106,33 @@ test('duplicate cleanup registrations each execute independently exactly once', 
   releaseSecond();
   assert.deepEqual(seen, ['cleanup', 'cleanup']);
 });
+
+test('listener failures across reentrant notification rounds are aggregated without rolling back the latest snapshot', () => {
+  const store = createStore(0);
+  const firstError = new Error('initial notification failed');
+  const laterError = new Error('reentrant notification failed');
+  const seen = [];
+  const stop = store.subscribe(() => {
+    const value = store.getSnapshot();
+    if (value === 1) {
+      store.setSnapshot(2);
+      throw firstError;
+    }
+    if (value === 2) throw laterError;
+  });
+  const stopObserver = store.subscribe(() => seen.push(store.getSnapshot()));
+  try {
+    assert.throws(() => store.setSnapshot(1), error => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.errors.length, 2);
+      assert.equal(error.errors[0], firstError);
+      assert.equal(error.errors[1], laterError);
+      return true;
+    });
+    assert.equal(store.getSnapshot(), 2);
+    assert.ok(seen.includes(2), 'a healthy subscriber observes the committed reentrant snapshot');
+    stop();
+    assert.equal(store.setSnapshot(3), true);
+    assert.equal(seen.at(-1), 3);
+  } finally { stop(); stopObserver(); store.destroy(); }
+});
