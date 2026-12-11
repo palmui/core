@@ -136,3 +136,24 @@ test('listener failures across reentrant notification rounds are aggregated with
     assert.equal(seen.at(-1), 3);
   } finally { stop(); stopObserver(); store.destroy(); }
 });
+
+test('structurally equal object snapshots are independent replacements by identity', () => {
+  const initial = Object.freeze({ value: 1 });
+  const next = Object.freeze({ value: 1 });
+  const store = createStore(initial);
+  const observed = [];
+  const stop = store.subscribe(() => observed.push(store.getSnapshot()));
+  try {
+    assert.deepEqual(observed, []);
+    assert.equal(store.setSnapshot(next), true);
+    assert.equal(store.getSnapshot(), next);
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0], next);
+    assert.equal(store.setSnapshot(next), false);
+    assert.equal(observed.length, 1);
+    assert.equal(store.setSnapshot(initial), true);
+    assert.equal(store.getSnapshot(), initial);
+    assert.equal(observed.length, 2);
+    assert.equal(observed[1], initial);
+  } finally { stop(); store.destroy(); }
+});
