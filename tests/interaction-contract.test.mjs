@@ -107,3 +107,19 @@ test('an outside sibling in a closed root is reported even when propagation stop
     assert.equal(received.length, 2);
   } finally { stop(); }
 });
+
+test('a host fallback cannot report an interaction after the protected surface detaches during dispatch', () => {
+  const { doc, outerHost: host, outer: root, element } = fixture();
+  const a = element(root);
+  const received = [];
+  const stop = listenOutsideInteraction([a], event => received.push(event), false);
+  try {
+    const event = { type: 'pointerdown' };
+    doc.deliver(event, [host, doc], true);
+    assert.deepEqual(received, []);
+    // The target handler detaches the protected surface before the host fallback.
+    a.isConnected = false;
+    host.deliver(event, [host, doc], false);
+    assert.deepEqual(received, []);
+  } finally { stop(); }
+});
