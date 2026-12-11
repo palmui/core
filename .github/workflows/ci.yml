@@ -20,6 +20,8 @@ jobs:
       - run: npm install --ignore-scripts
       - name: Run unit tests and report compiled module coverage
         run: npm run test:coverage
+      - name: V8 resource ownership diagnostics
+        run: node --test tests/lifetime/retention.test.mjs
       - name: Verify npm package
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
