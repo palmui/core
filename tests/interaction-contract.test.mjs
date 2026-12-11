@@ -123,3 +123,32 @@ test('a host fallback cannot report an interaction after the protected surface d
     assert.deepEqual(received, []);
   } finally { stop(); }
 });
+
+test('simultaneous subscriptions in one closed root classify events independently and release independently', () => {
+  const { doc, outerHost: host, outer: root, element } = fixture();
+  const a = element(root), b = element(root), outside = element();
+  function dispatch(event, target) {
+    doc.deliver(event, [host, doc], true);
+    root.deliver(event, [target, root, host, doc], true);
+    host.deliver(event, [host, doc], false);
+  }
+  const aEvents = [], bEvents = [];
+  const stopA = listenOutsideInteraction([a], event => aEvents.push(event), false);
+  const stopB = listenOutsideInteraction([b], event => bEvents.push(event), false);
+  try {
+    const eventA = { type: 'pointerdown' }, eventB = { type: 'pointerdown' }, eventOutside = { type: 'pointerdown' };
+    dispatch(eventA, a);
+    assert.deepEqual(aEvents, []);
+    assert.deepEqual(bEvents, [eventA]);
+    dispatch(eventB, b);
+    assert.deepEqual(aEvents, [eventB]);
+    assert.deepEqual(bEvents, [eventA]);
+    doc.deliver(eventOutside, [outside, doc], true);
+    assert.deepEqual(aEvents, [eventB, eventOutside]);
+    assert.deepEqual(bEvents, [eventA, eventOutside]);
+    stopA(); stopA();
+    dispatch(eventA, a);
+    assert.deepEqual(aEvents, [eventB, eventOutside]);
+    assert.deepEqual(bEvents, [eventA, eventOutside, eventA]);
+  } finally { stopB(); stopA(); }
+});
