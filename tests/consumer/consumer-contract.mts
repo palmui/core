@@ -56,3 +56,69 @@ viewportBounds(el);
 listenFormReset(el, { capture: () => undefined });
 // @ts-expect-error surface collection must contain Elements
 listenOutsideInteraction([view], () => {});
+
+// Assignment alone also accepts any and can hide an incorrectly narrowed
+// return type. Check the actual inferred expression types from the installed
+// package against independent public-contract expectations.
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2) ? true : false;
+type Assert<T extends true> = T;
+type PublicCleanup = () => void;
+
+const inferred = createStore({ count: 0, label: 'initial' });
+const inferredSnapshot = inferred.getSnapshot();
+const inferredChange = inferred.setSnapshot({ count: 1, label: 'next' });
+const inferredRelease = inferred.subscribe(() => {});
+const inferredDestroy = inferred.destroy();
+type InferredSnapshot = Assert<Equal<typeof inferredSnapshot, Readonly<{ count: number; label: string }>>>;
+type InferredSetter = Assert<Equal<Parameters<typeof inferred.setSnapshot>, [snapshot: { count: number; label: string }]>>;
+type StoreChange = Assert<Equal<typeof inferredChange, boolean>>;
+type StoreRelease = Assert<Equal<typeof inferredRelease, PublicCleanup>>;
+type StoreDestroy = Assert<Equal<typeof inferredDestroy, void>>;
+
+type Model = { status: 'pending' } | { status: 'ready'; value: number };
+const unionStore = createStore<Model>({ status: 'pending' });
+unionStore.setSnapshot({ status: 'ready', value: 42 });
+const unionSnapshot = unionStore.getSnapshot();
+type UnionSnapshot = Assert<Equal<typeof unionSnapshot, Readonly<Model>>>;
+if (unionSnapshot.status === 'ready') {
+  type NarrowedValue = Assert<Equal<typeof unionSnapshot.value, number>>;
+}
+
+const inferredScope = createCleanupScope();
+const inferredDisposed = inferredScope.disposed;
+const inferredEarlyRelease = inferredScope.add(() => {});
+const inferredDispose = inferredScope.dispose();
+type ScopeDisposed = Assert<Equal<typeof inferredDisposed, boolean>>;
+type ScopeRelease = Assert<Equal<typeof inferredEarlyRelease, PublicCleanup>>;
+type ScopeDispose = Assert<Equal<typeof inferredDispose, void>>;
+
+const readonlyAnchors: readonly Element[] = [el];
+const nativeBounds = viewportBounds(view);
+const viewportStop = listenToViewport(view, () => {}, event => {
+  type ScrollEvent = Assert<Equal<typeof event, Event>>;
+}, undefined, readonlyAnchors);
+const nativeVisibilityStop = observeAnchorVisibility(el, () => {});
+const nativeUnlock = acquireScrollLock(doc);
+type Bounds = Assert<Equal<typeof nativeBounds, Readonly<{ width: number; height: number; left: number; top: number }>>>;
+type ViewportStop = Assert<Equal<typeof viewportStop, PublicCleanup>>;
+type VisibilityStop = Assert<Equal<typeof nativeVisibilityStop, PublicCleanup>>;
+type ScrollUnlock = Assert<Equal<typeof nativeUnlock, PublicCleanup>>;
+
+const nativeOwner = resolveFormOwner(el);
+const nativeResetStop = listenFormReset(el, { capture: () => () => {} }, () => nativeOwner);
+const nativePlainResetStop = listenFormReset(el, () => {});
+const nativeRadioStop = listenRadioGroupChange(input, () => {});
+type Owner = Assert<Equal<typeof nativeOwner, HTMLFormElement | null>>;
+type ResetStop = Assert<Equal<typeof nativeResetStop, PublicCleanup>>;
+type PlainResetStop = Assert<Equal<typeof nativePlainResetStop, PublicCleanup>>;
+type RadioStop = Assert<Equal<typeof nativeRadioStop, PublicCleanup>>;
+
+const nativeOutsideStop = listenOutsideInteraction(readonlyAnchors, event => {
+  type OutsideEvent = Assert<Equal<typeof event, Event>>;
+});
+const nativeActive = activeElementInTree(el);
+const nativeRestore = canRestoreFocus(el);
+type OutsideStop = Assert<Equal<typeof nativeOutsideStop, PublicCleanup>>;
+type Active = Assert<Equal<typeof nativeActive, Element | null>>;
+type Restore = Assert<Equal<typeof nativeRestore, boolean>>;
