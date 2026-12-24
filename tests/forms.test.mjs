@@ -121,3 +121,71 @@ test('capturing a reset may dispose the listener without leaving deferred work',
   await turn();
   assert.equal(calls,0);
 });
+
+test('reset subscription refreshes connected ancestry and releases the previous root and owner', async () => {
+  const first = rootFixture(), second = rootFixture();
+  const a = new EventTarget(), b = new EventTarget();
+  let callback, observed = new Map(), disconnects = 0;
+  class Observer {
+    constructor(notify) { callback = notify; }
+    observe(node, options) { observed.set(node, options); }
+    disconnect() { observed.clear(); disconnects++; }
+  }
+  let tree = first.root;
+  const parent = { parentNode: first.root };
+  const input = { form: a, parentNode: parent, getRootNode: () => tree, ownerDocument: { defaultView: { MutationObserver: Observer } } };
+  const captures = [], calls = [];
+  const stop = listenFormReset(input, { capture() { const n = captures.length; captures.push(n); return () => calls.push(n); } });
+  assert.deepEqual([...observed.keys()], [input, parent, first.root]);
+  assert.deepEqual(observed.get(parent), { childList: true });
+  first.emit('reset', a);
+  parent.parentNode = tree = second.root;
+  input.form = b;
+  callback();
+  assert.deepEqual([...observed.keys()], [input, parent, second.root]);
+  first.emit('reset', a);
+  first.emit('reset', b);
+  a.dispatchEvent(new Event('reset'));
+  second.emit('reset', b, true);
+  second.emit('reset', b);
+  callback();
+  await turn();
+  assert.deepEqual(captures, [0, 1, 2]);
+  assert.deepEqual(calls, [2]);
+  const before = disconnects;
+  stop(); stop(); stop.refresh(); callback();
+  assert.equal(disconnects, before + 1);
+  assert.equal(observed.size, 0);
+  second.emit('reset', b);
+  await turn();
+  assert.deepEqual(captures, [0, 1, 2]);
+});
+
+test('same-owner moves support immediate reset, and explicit refresh supports a different owner', async () => {
+  const first = rootFixture(), second = rootFixture();
+  const a = new EventTarget(), b = new EventTarget();
+  let tree = first.root;
+  const input = { form: a, getRootNode: () => tree };
+  let captures = 0, calls = 0;
+  const stop = listenFormReset(input, { capture() { captures++; return () => calls++; } });
+  tree = second.root;
+  a.dispatchEvent(new Event('reset', { cancelable: true }));
+  await turn();
+  assert.deepEqual([captures, calls], [1, 1]);
+  input.form = b;
+  stop.refresh();
+  first.emit('reset', b);
+  second.emit('reset', b);
+  // A later move invalidates already captured work, including same-owner moves.
+  tree = first.root;
+  stop.refresh();
+  await turn();
+  assert.deepEqual([captures, calls], [2, 1]);
+  first.emit('reset', b);
+  await turn();
+  assert.deepEqual([captures, calls], [3, 2]);
+  stop();
+  first.emit('reset', b);
+  await turn();
+  assert.deepEqual([captures, calls], [3, 2]);
+});

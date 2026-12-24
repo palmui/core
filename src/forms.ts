@@ -37,14 +37,95 @@ export interface FormResetHandler {
   capture(): () => void;
 }
 
-/** Observe resets of the current form owner, including dynamically reassigned form attributes.
- * Rebind if the element moves to another document or shadow root. */
-export function listenFormReset(element: HTMLElement, reset: (() => void) | FormResetHandler, resolve: () => HTMLFormElement | null = () => resolveFormOwner(element)): Cleanup {
-  const root = element.getRootNode();
-  return listenAfterDispatch(root, 'reset', target => {
-    const owner = resolve();
-    return owner !== null && target === owner && element.getRootNode() === root;
-  }, typeof reset === 'function' ? () => reset : () => reset.capture());
+/** Callable cleanup with an explicit synchronization boundary for moves made
+ * and reset in the same task, or reattachment from a detached subtree. */
+export interface FormResetSubscription extends Cleanup {
+  refresh(): void;
+}
+
+/** Observe resets of the current form owner. Connected moves are observed,
+ * and moving the known owner itself supports synchronous reset as well. */
+export function listenFormReset(element: HTMLElement, reset: (() => void) | FormResetHandler, resolve: () => HTMLFormElement | null = () => resolveFormOwner(element)): FormResetSubscription {
+  let active = true;
+  let root: Node | undefined;
+  let owner: HTMLFormElement | null = null;
+  let ancestors: Node[] | undefined;
+  const pending = new Set<ReturnType<typeof setTimeout>>();
+  const Observer = element.ownerDocument?.defaultView?.MutationObserver;
+  const observer = Observer ? new Observer(refresh) : undefined;
+
+  function schedule(event: Event, tree: Node): void {
+    const current = resolve();
+    if (!active || current === null || event.target !== current) return;
+    const callback = typeof reset === 'function' ? reset : reset.capture();
+    if (!active) return;
+    const task = setTimeout(() => {
+      pending.delete(task);
+      if (active && !event.defaultPrevented && resolve() === current && element.getRootNode() === tree) callback();
+    }, 0);
+    pending.add(task);
+  }
+
+  function onRoot(event: Event): void {
+    const tree = element.getRootNode();
+    if (tree === root) schedule(event, tree);
+  }
+
+  // A native reset is not composed. The already-known form can be moved to
+  // a new root and reset before MutationObserver delivers its notification.
+  function onOwner(event: Event): void {
+    const tree = element.getRootNode();
+    if (tree !== root && (!root || !event.composedPath().includes(root))) schedule(event, tree);
+  }
+
+  function refresh(): void {
+    if (!active) return;
+    const tree = element.getRootNode();
+    if (root !== tree) {
+      root?.removeEventListener('reset', onRoot, { capture: true });
+      root = tree;
+      root.addEventListener('reset', onRoot, { capture: true });
+    }
+    const current = resolve();
+    if (!active) return;
+    if (owner !== current) {
+      owner?.removeEventListener?.('reset', onOwner, { capture: true });
+      owner = current;
+      owner?.addEventListener?.('reset', onOwner, { capture: true });
+    }
+
+    if (!observer) return;
+    const next: Node[] = [];
+    for (let parent = element.parentNode; parent; parent = parent.parentNode) next.push(parent);
+    if (ancestors?.length === next.length && ancestors.every((node, index) => node === next[index])) return;
+    observer.disconnect();
+    ancestors = next;
+    observer.observe(element, { attributes: true, attributeFilter: ['form'] });
+    // Observe only direct child changes along the ancestor chain; no subtree
+    // scans or global listeners are retained for unrelated elements.
+    for (const ancestor of ancestors) observer.observe(ancestor, { childList: true });
+  }
+
+  function stop(): void {
+    if (!active) return;
+    active = false;
+    observer?.disconnect();
+    root?.removeEventListener('reset', onRoot, { capture: true });
+    owner?.removeEventListener?.('reset', onOwner, { capture: true });
+    root = undefined;
+    owner = null;
+    ancestors = undefined;
+    for (const task of pending) clearTimeout(task);
+    pending.clear();
+  }
+
+  try {
+    refresh();
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return Object.assign(stop, { refresh });
 }
 
 /** Native radios share checkedness only with other radios of the same nonempty name,
