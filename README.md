@@ -46,6 +46,7 @@ All listener and lock APIs return a cleanup function. Pass the owning document o
 | --- | --- |
 | `acquireScrollLock(document: Document): Cleanup` | Reference-counted document scroll lock, with conventional right-side scrollbar compensation. Requires an active document and body; restores owned inline styles and priorities. Do not write those styles while locked. |
 | `viewportBounds(view: Window): ViewportBounds` | Returns readonly `width`, `height`, `left`, and `top` numbers in CSS pixels, using the visual viewport when available. |
+| `popupGeometry(options: PopupGeometryOptions): PopupGeometry` | Pure anchor/viewport placement, content fitting and selected-row alignment in CSS pixels. |
 | `listenToViewport(view: Window, resize: () => void, scroll: (event: Event) => void, visualScroll?: () => void): Cleanup` | Subscribes to viewport changes. |
 | `observeAnchorVisibility(anchor: Element, onHidden: () => void): Cleanup` | Observes anchor visibility; no-op without IntersectionObserver. |
 | `resolveFormOwner(element: HTMLElement): HTMLFormElement \| null` | Resolves the native form owner or closest form for an element without a form property. |

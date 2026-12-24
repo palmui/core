@@ -9,3 +9,5 @@ export { resolveFormOwner, listenFormReset, listenRadioGroupChange } from './for
 export type { FormResetHandler, FormResetSubscription } from './forms.js';
 export { listenOutsideInteraction } from './interaction.js';
 export { activeElementInTree, canRestoreFocus } from './focus.js';
+export { popupGeometry } from './popup-geometry.js';
+export type { PopupRect, PopupAlignment, PopupGeometryOptions, PopupGeometry } from './popup-geometry.js';
