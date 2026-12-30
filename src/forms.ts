@@ -31,6 +31,29 @@ function listenAfterDispatch(root: Node, type: 'reset' | 'change', relevant: (ta
   };
 }
 
+function observeControlAncestry(element: HTMLElement, refresh: () => void, attributes?: string[]) {
+  const Observer = element.ownerDocument?.defaultView?.MutationObserver;
+  const observer = Observer ? new Observer(refresh) : undefined;
+  let ancestors: Node[] | undefined;
+  return {
+    refresh() {
+      if (!observer) return;
+      const next: Node[] = [];
+      for (let parent = element.parentNode; parent; parent = parent.parentNode) next.push(parent);
+      if (ancestors?.length === next.length && ancestors.every((node, index) => node === next[index])) return;
+      observer.disconnect();
+      ancestors = next;
+      if (attributes) observer.observe(element, { attributes: true, attributeFilter: attributes });
+      // Observe direct child changes along the ancestor chain without a subtree scan.
+      for (const ancestor of ancestors) observer.observe(ancestor, { childList: true });
+    },
+    stop() {
+      observer?.disconnect();
+      ancestors = undefined;
+    },
+  };
+}
+
 /** Capture a per-dispatch continuation without changing form state. It runs only
  * after an uncanceled native reset, while the original form owner is current. */
 export interface FormResetHandler {
@@ -49,10 +72,8 @@ export function listenFormReset(element: HTMLElement, reset: (() => void) | Form
   let active = true;
   let root: Node | undefined;
   let owner: HTMLFormElement | null = null;
-  let ancestors: Node[] | undefined;
   const pending = new Set<ReturnType<typeof setTimeout>>();
-  const Observer = element.ownerDocument?.defaultView?.MutationObserver;
-  const observer = Observer ? new Observer(refresh) : undefined;
+  const ancestry = observeControlAncestry(element, refresh, ['form']);
 
   function schedule(event: Event, tree: Node): void {
     const current = resolve();
@@ -94,27 +115,17 @@ export function listenFormReset(element: HTMLElement, reset: (() => void) | Form
       owner?.addEventListener?.('reset', onOwner, { capture: true });
     }
 
-    if (!observer) return;
-    const next: Node[] = [];
-    for (let parent = element.parentNode; parent; parent = parent.parentNode) next.push(parent);
-    if (ancestors?.length === next.length && ancestors.every((node, index) => node === next[index])) return;
-    observer.disconnect();
-    ancestors = next;
-    observer.observe(element, { attributes: true, attributeFilter: ['form'] });
-    // Observe only direct child changes along the ancestor chain; no subtree
-    // scans or global listeners are retained for unrelated elements.
-    for (const ancestor of ancestors) observer.observe(ancestor, { childList: true });
+    ancestry.refresh();
   }
 
   function stop(): void {
     if (!active) return;
     active = false;
-    observer?.disconnect();
+    ancestry.stop();
     root?.removeEventListener('reset', onRoot, { capture: true });
     owner?.removeEventListener?.('reset', onOwner, { capture: true });
     root = undefined;
     owner = null;
-    ancestors = undefined;
     for (const task of pending) clearTimeout(task);
     pending.clear();
   }
@@ -132,11 +143,41 @@ export function listenFormReset(element: HTMLElement, reset: (() => void) | Form
  * form owner and DOM tree. After a group's change a controlled renderer can reconcile
  * its own radio even if that radio was silently unchecked by the browser. */
 export function listenRadioGroupChange(input: HTMLInputElement, reconcile: () => void): Cleanup {
-  const root = input.getRootNode();
-  return listenAfterDispatch(root, 'change', source => {
-    const target = source as HTMLInputElement | null;
-    if (input.getRootNode() !== root || input.type !== 'radio' || !target || target.tagName !== 'INPUT' || target.type !== 'radio') return false;
-    if (target === input) return true;
-    return input.name !== '' && target.name === input.name && target.form === input.form && target.getRootNode() === root;
-  }, () => reconcile);
+  let active = true;
+  let root: Node | undefined;
+  let release: Cleanup | undefined;
+  const ancestry = observeControlAncestry(input, refresh);
+
+  function refresh(): void {
+    if (!active) return;
+    const tree = input.getRootNode();
+    if (tree !== root) {
+      release?.();
+      root = tree;
+      release = listenAfterDispatch(tree, 'change', source => {
+        const target = source as HTMLInputElement | null;
+        if (input.getRootNode() !== tree || input.type !== 'radio' || !target || target.tagName !== 'INPUT' || target.type !== 'radio') return false;
+        if (target === input) return true;
+        return input.name !== '' && target.name === input.name && target.form === input.form && target.getRootNode() === tree;
+      }, () => reconcile);
+    }
+    ancestry.refresh();
+  }
+
+  function stop(): void {
+    if (!active) return;
+    active = false;
+    ancestry.stop();
+    release?.();
+    release = undefined;
+    root = undefined;
+  }
+
+  try {
+    refresh();
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return stop;
 }

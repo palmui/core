@@ -189,3 +189,45 @@ test('same-owner moves support immediate reset, and explicit refresh supports a 
   await turn();
   assert.deepEqual([captures, calls], [3, 2]);
 });
+
+test('radio reconciliation follows a connected move and drops work from the previous group', async () => {
+  const first = rootFixture(), second = rootFixture();
+  const originalOwner = {}, nextOwner = {};
+  let notify;
+  const watched = new Set();
+  class Observer {
+    constructor(callback) { notify = callback; }
+    observe(node) { watched.add(node); }
+    disconnect() { watched.clear(); }
+  }
+  let tree = first.root;
+  const parent = { parentNode: first.root };
+  const radio = {
+    tagName: 'INPUT', type: 'radio', name: 'choice', form: originalOwner,
+    getRootNode: () => tree, parentNode: parent, ownerDocument: { defaultView: { MutationObserver: Observer } },
+  };
+  let reconciliations = 0;
+  const stop = listenRadioGroupChange(radio, () => reconciliations++);
+  first.emit('change', { ...radio });
+  await turn();
+  assert.equal(reconciliations, 1);
+
+  first.emit('change', { ...radio });
+  parent.parentNode = tree = second.root;
+  radio.form = nextOwner;
+  notify?.();
+  first.emit('change', { ...radio, form: originalOwner, getRootNode: () => first.root });
+  second.emit('change', { ...radio }, true);
+  second.emit('change', { ...radio });
+  await turn();
+  assert.equal(reconciliations, 2);
+  assert.equal(watched.has(first.root), false);
+  assert.equal(watched.has(second.root), true);
+
+  second.emit('change', { ...radio });
+  stop(); stop();
+  notify?.();
+  await turn();
+  assert.equal(watched.size, 0);
+  assert.equal(reconciliations, 2);
+});

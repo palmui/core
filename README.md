@@ -51,7 +51,7 @@ All listener and lock APIs return a cleanup function. Pass the owning document o
 | `observeAnchorVisibility(anchor: Element, onHidden: () => void): Cleanup` | Observes anchor visibility; no-op without IntersectionObserver. |
 | `resolveFormOwner(element: HTMLElement): HTMLFormElement \| null` | Resolves the native form owner or closest form for an element without a form property. |
 | `listenFormReset(element: HTMLElement, reset: (() => void) \| FormResetHandler, resolve?: () => HTMLFormElement \| null): FormResetSubscription` | Observes the current form owner; defaults to `resolveFormOwner`. |
-| `listenRadioGroupChange(input: HTMLInputElement, reconcile: () => void): Cleanup` | Observes changes in the native radio group. |
+| `listenRadioGroupChange(input: HTMLInputElement, reconcile: () => void): Cleanup` | Observes changes in the native radio group and follows connected moves between DOM trees. |
 
 Form callbacks run after dispatch and default actions; cleanup cancels pending callbacks. For revision-aware models, a `FormResetHandler` with `capture(): () => void` can capture a revision during the reset event and return a continuation that reconciles the current model after the native default action. Canceled resets never run the continuation. Connected moves to another DOM root are synchronized on mutation delivery; a known form moved with its control also supports a synchronous reset. For a move to a new root and different owner followed by a reset in the same task, or reattachment after a detached subtree, call the returned cleanup function’s `refresh()` after the move and before the reset (or remount the binding). These helpers do not own form values or framework models.
 
